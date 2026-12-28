@@ -25,6 +25,13 @@ val hasReleaseSigning = !releaseStoreFilePath.isNullOrBlank()
     && !releaseKeyAlias.isNullOrBlank()
     && !releaseKeyPassword.isNullOrBlank()
 
+val requireReleaseSigning = System.getenv("REQUIRE_RELEASE_SIGNING") == "true"
+if (requireReleaseSigning && !hasReleaseSigning) {
+    throw GradleException(
+        "Release signing is required (REQUIRE_RELEASE_SIGNING=true) but keystore credentials are missing."
+    )
+}
+
 android {
     namespace = "io.github.kuwuaa.tgbgvideo"
     compileSdk = 35
@@ -54,6 +61,9 @@ android {
         release {
             isMinifyEnabled = false
             isShrinkResources = false
+            vcsInfo {
+                include = false
+            }
             signingConfig = if (hasReleaseSigning) {
                 signingConfigs.getByName("release")
             } else {

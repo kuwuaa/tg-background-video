@@ -85,19 +85,21 @@ Official Telegram APKs are obfuscated and inlined by R8 (for example, in v13.4.6
 1. **Resolve `PhotoViewer.onStop()`**:
    - **String fingerprint** (preferred): scans `()V` methods in `org.telegram.ui.PhotoViewer` for the `const-string` `"PhotoViewer: onStop"`.
    - **Direct name**: matches unobfuscated `onStop()V` if present.
-   - **Callgraph fallback**: inspects `LaunchActivity.onStop()V` instructions for an `invoke-virtual ()V` call targeting `PhotoViewer`.
+   - **Callgraph fallback**: inspects `LaunchActivity.onStop()V` instructions for a unique `invoke-virtual ()V` call targeting `PhotoViewer`.
 
-2. **Resolve `PipContent.pausesWhenAppHidden()` and all implementations**:
-   - Scans `LaunchActivity.onStop()` (and, if not inlined, any `(Activity)V` / `(LaunchActivity)V` helper it calls) for the consecutive Dalvik pattern:
+2. **Resolve `PipContent.pausesWhenAppHidden()` and all concrete implementations**:
+   - Uses unobfuscated `org.telegram.utils.pip.PipContent#pausesWhenAppHidden()Z` first when present.
+   - Otherwise scans `LaunchActivity.onStop()` (and, if not inlined, any non-framework helper whose parameters end with `Activity` / `LaunchActivity`) for the exact Dalvik sequence:
      ```text
      invoke-interface {content}, <PipContentInterface>-><pausesMethod>()Z
-     ...
+     move-result vX
+     if-eqz vX, ...
      invoke-interface {content}, <PipContentInterface>-><pauseMethod>()V
      ```
-   - Scans all class definitions implementing `<PipContentInterface>` to collect every concrete class declaring `<pausesMethod>()Z`.
+   - Builds the cross-DEX class/interface hierarchy graph to collect all concrete direct or indirect subclasses implementing `<PipContentInterface>` and declaring non-static virtual `<pausesMethod>()Z` (skipping interfaces themselves).
 
-3. **Fingerprint cache**:
-   - Persists the resolved class/method names to `<app dataDir>/cache/tg_bg_video_targets_v1.cache`, invalidated automatically whenever the APK path, mtime, or size changes.
+3. **Atomic fingerprint cache**:
+   - Persists resolved targets with a header magic and `END` sentinel atomically via temp-file rename to `<app dataDir>/cache/tg_bg_video_targets_v2.cache`, invalidated automatically whenever the APK path, mtime, or size changes.
 
 ---
 
@@ -105,18 +107,27 @@ Official Telegram APKs are obfuscated and inlined by R8 (for example, in v13.4.6
 
 [`MainHook`](app/src/main/java/io/github/kuwuaa/tgbgvideo/MainHook.java) hooks only:
 
-1. `LaunchActivity.onStop()` — sets a `ThreadLocal<Boolean>` flag around its execution.
+1. `LaunchActivity.onStop()` — tracks a re-entrant `ThreadLocal<Integer>` depth counter around its execution and removes it on exit.
 2. `PhotoViewer.onStop()` — short-circuits with `param.setResult(null)` so fullscreen video keeps playing in background / screen-off.
-3. `<PipContentImpl>.pausesWhenAppHidden()` — returns `false` only while inside `LaunchActivity.onStop()`, keeping in-app floating video playing without altering any other call site.
+3. `<PipContentImpl>.pausesWhenAppHidden()` — installed only when `LaunchActivity.onStop()` is hooked, returning `false` while inside `LaunchActivity.onStop()` to keep in-app floating video playing without altering any other call site.
 
 ---
 
 ## Installation
 
 1. Requires **LSPosed** (or any Xposed API 93+ compatible framework).
-2. Download and install the APK from [Releases](../../releases).
+2. Download and install the APK from [Releases](https://github.com/kuwuaa/tg-background-video/releases).
 3. Open **LSPosed Manager**, enable **TG Background Video**, and select your Telegram client in the scope list.
 4. **Force-stop** and relaunch Telegram.
+
+Check LSPosed logs or `logcat -s TGBgVideoFix` to verify activation:
+```text
+[TGBgVideoFix] Loaded in org.telegram.messenger.web, resolving targets...
+[TGBgVideoFix] Resolved in 163ms: ResolvedTargets{photoViewerOnStop=org.telegram.ui.PhotoViewer#g1 (string-fingerprint), pipContent=ec8#p0 (launch-onstop-inlined), pipImpls=[...]}
+[TGBgVideoFix] Hooked LaunchActivity.onStop()
+[TGBgVideoFix] Hooked PhotoViewer.onStop -> org.telegram.ui.PhotoViewer#g1 (string-fingerprint)
+[TGBgVideoFix] Hooked 7/7 PipContent#p0 implementations
+```
 
 ---
 
@@ -124,6 +135,15 @@ Official Telegram APKs are obfuscated and inlined by R8 (for example, in v13.4.6
 
 ```bash
 ./gradlew :app:assembleRelease
+```
+
+For release signing, create `keystore.properties` in the project root (ignored by `.gitignore`):
+
+```properties
+storeFile=release.jks
+storePassword=your_store_password
+keyAlias=your_alias
+keyPassword=your_key_password
 ```
 
 To verify target resolution against any Telegram APK on desktop:

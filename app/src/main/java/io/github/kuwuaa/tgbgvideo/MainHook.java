@@ -11,10 +11,12 @@ import java.io.FileOutputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import de.robv.android.xposed.IXposedHookLoadPackage;
 import de.robv.android.xposed.XC_MethodHook;
@@ -25,12 +27,16 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 public final class MainHook implements IXposedHookLoadPackage {
 
     private static final String TAG = "TGBgVideoFix";
-    private static final String CACHE_FILE_NAME = "tg_bg_video_targets_v1.cache";
-    private static final ThreadLocal<Boolean> sInLaunchActivityOnStop = new ThreadLocal<>();
+    private static final String CACHE_FILE_NAME = "tg_bg_video_targets_v2.cache";
+    private static final String CACHE_MAGIC = "TGBG_CACHE_V2";
+    private static final String CACHE_END = "END";
+
+    private static final AtomicBoolean sHooked = new AtomicBoolean(false);
+    private static final ThreadLocal<Integer> sOnStopDepth = new ThreadLocal<>();
 
     @Override
     public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lpparam) {
-        if (lpparam == null || lpparam.classLoader == null) {
+        if (lpparam == null || lpparam.classLoader == null || !lpparam.isFirstApplication) {
             return;
         }
         // Only hook the main app process
@@ -41,6 +47,10 @@ public final class MainHook implements IXposedHookLoadPackage {
         Class<?> launchActivityClass = XposedHelpers.findClassIfExists(
                 "org.telegram.ui.LaunchActivity", lpparam.classLoader);
         if (launchActivityClass == null) {
+            return;
+        }
+
+        if (!sHooked.compareAndSet(false, true)) {
             return;
         }
 
@@ -55,19 +65,27 @@ public final class MainHook implements IXposedHookLoadPackage {
 
         log("Resolved in " + (System.currentTimeMillis() - t0) + "ms: " + targets);
 
-        // 1. Track LaunchActivity.onStop() execution on current thread
+        // 1. Track LaunchActivity.onStop() execution depth on current thread (re-entrant safe)
+        boolean launchOnStopHooked = false;
         try {
             XposedHelpers.findAndHookMethod(launchActivityClass, "onStop", new XC_MethodHook() {
                 @Override
                 protected void beforeHookedMethod(MethodHookParam param) {
-                    sInLaunchActivityOnStop.set(Boolean.TRUE);
+                    Integer cur = sOnStopDepth.get();
+                    sOnStopDepth.set(cur == null ? 1 : cur + 1);
                 }
 
                 @Override
                 protected void afterHookedMethod(MethodHookParam param) {
-                    sInLaunchActivityOnStop.set(Boolean.FALSE);
+                    Integer cur = sOnStopDepth.get();
+                    if (cur == null || cur <= 1) {
+                        sOnStopDepth.remove();
+                    } else {
+                        sOnStopDepth.set(cur - 1);
+                    }
                 }
             });
+            launchOnStopHooked = true;
             log("Hooked LaunchActivity.onStop()");
         } catch (Throwable t) {
             logError("Failed to hook LaunchActivity.onStop()", t);
@@ -99,18 +117,22 @@ public final class MainHook implements IXposedHookLoadPackage {
 
         // 3. Return false from PipContent.pausesWhenAppHidden() during LaunchActivity.onStop()
         //    so in-app floating windows also keep playing in background / screen-off
-        if (targets.pipPausesMethod != null && !targets.pipImplClasses.isEmpty()) {
+        if (launchOnStopHooked && targets.pipPausesMethod != null && !targets.pipImplClasses.isEmpty()) {
             int hookedCount = 0;
             for (String implClassName : targets.pipImplClasses) {
                 try {
                     Class<?> implClass = XposedHelpers.findClassIfExists(implClassName, lpparam.classLoader);
-                    if (implClass == null) continue;
+                    if (implClass == null || implClass.isInterface()) continue;
                     Method m = implClass.getDeclaredMethod(targets.pipPausesMethod);
+                    if (Modifier.isAbstract(m.getModifiers()) || Modifier.isStatic(m.getModifiers())) {
+                        continue;
+                    }
                     m.setAccessible(true);
                     XposedBridge.hookMethod(m, new XC_MethodHook() {
                         @Override
                         protected void beforeHookedMethod(MethodHookParam param) {
-                            if (Boolean.TRUE.equals(sInLaunchActivityOnStop.get())) {
+                            Integer depth = sOnStopDepth.get();
+                            if (depth != null && depth > 0) {
                                 Log.d(TAG, "Blocked PipContent.pausesWhenAppHidden() on "
                                         + implClassName + " -> keep floating video playing");
                                 param.setResult(Boolean.FALSE);
@@ -142,14 +164,14 @@ public final class MainHook implements IXposedHookLoadPackage {
 
         DexTargetResolver.ResolvedTargets cached = readCache(cacheFile, fingerprint);
         if (cached != null) {
-            log("Cache hit for " + fingerprint);
+            log("Cache hit (" + apkPaths.size() + " apk(s), fp=" + Integer.toHexString(fingerprint.hashCode()) + ")");
             return cached;
         }
 
         try {
             DexTargetResolver.ResolvedTargets resolved = DexTargetResolver.resolve(apkPaths);
             if (resolved != null && resolved.hasAnyTarget()) {
-                writeCache(cacheFile, fingerprint, resolved);
+                writeCacheAtomic(cacheFile, fingerprint, resolved);
             }
             return resolved;
         } catch (Throwable t) {
@@ -181,16 +203,27 @@ public final class MainHook implements IXposedHookLoadPackage {
         if (file == null || !file.isFile()) return null;
         try (BufferedReader br = new BufferedReader(
                 new InputStreamReader(new FileInputStream(file), StandardCharsets.UTF_8))) {
+            String magic = br.readLine();
             String fp = br.readLine();
-            if (!expectedFp.equals(fp)) return null;
+            if (!CACHE_MAGIC.equals(magic) || !expectedFp.equals(fp)) return null;
+
+            String pvMethod = br.readLine();
+            String pvSource = br.readLine();
+            String pipIface = br.readLine();
+            String pipMethod = br.readLine();
+            String pipSource = br.readLine();
+            String implsLine = br.readLine();
+            String endMarker = br.readLine();
+            if (!CACHE_END.equals(endMarker)) {
+                return null;
+            }
 
             DexTargetResolver.ResolvedTargets t = new DexTargetResolver.ResolvedTargets();
-            t.photoViewerOnStopMethod = emptyToNull(br.readLine());
-            t.photoViewerOnStopSource = emptyToNull(br.readLine());
-            t.pipContentInterface = emptyToNull(br.readLine());
-            t.pipPausesMethod = emptyToNull(br.readLine());
-            t.pipPausesSource = emptyToNull(br.readLine());
-            String implsLine = br.readLine();
+            t.photoViewerOnStopMethod = emptyToNull(pvMethod);
+            t.photoViewerOnStopSource = emptyToNull(pvSource);
+            t.pipContentInterface = emptyToNull(pipIface);
+            t.pipPausesMethod = emptyToNull(pipMethod);
+            t.pipPausesSource = emptyToNull(pipSource);
             if (implsLine != null && !implsLine.isEmpty()) {
                 for (String s : implsLine.split(",")) {
                     if (!s.isEmpty()) t.pipImplClasses.add(s);
@@ -202,31 +235,48 @@ public final class MainHook implements IXposedHookLoadPackage {
         }
     }
 
-    private static void writeCache(File file, String fp, DexTargetResolver.ResolvedTargets t) {
+    private static void writeCacheAtomic(File file, String fp, DexTargetResolver.ResolvedTargets t) {
         if (file == null) return;
-        try (BufferedWriter bw = new BufferedWriter(
-                new OutputStreamWriter(new FileOutputStream(file), StandardCharsets.UTF_8))) {
-            bw.write(fp);
-            bw.newLine();
-            bw.write(nullToEmpty(t.photoViewerOnStopMethod));
-            bw.newLine();
-            bw.write(nullToEmpty(t.photoViewerOnStopSource));
-            bw.newLine();
-            bw.write(nullToEmpty(t.pipContentInterface));
-            bw.newLine();
-            bw.write(nullToEmpty(t.pipPausesMethod));
-            bw.newLine();
-            bw.write(nullToEmpty(t.pipPausesSource));
-            bw.newLine();
-            StringBuilder sb = new StringBuilder();
-            for (int i = 0; i < t.pipImplClasses.size(); i++) {
-                if (i > 0) sb.append(',');
-                sb.append(t.pipImplClasses.get(i));
+        File tmpFile = new File(file.getParentFile(), file.getName() + ".tmp");
+        try {
+            try (BufferedWriter bw = new BufferedWriter(
+                    new OutputStreamWriter(new FileOutputStream(tmpFile), StandardCharsets.UTF_8))) {
+                bw.write(CACHE_MAGIC);
+                bw.newLine();
+                bw.write(fp);
+                bw.newLine();
+                bw.write(nullToEmpty(t.photoViewerOnStopMethod));
+                bw.newLine();
+                bw.write(nullToEmpty(t.photoViewerOnStopSource));
+                bw.newLine();
+                bw.write(nullToEmpty(t.pipContentInterface));
+                bw.newLine();
+                bw.write(nullToEmpty(t.pipPausesMethod));
+                bw.newLine();
+                bw.write(nullToEmpty(t.pipPausesSource));
+                bw.newLine();
+                StringBuilder sb = new StringBuilder();
+                for (int i = 0; i < t.pipImplClasses.size(); i++) {
+                    if (i > 0) sb.append(',');
+                    sb.append(t.pipImplClasses.get(i));
+                }
+                bw.write(sb.toString());
+                bw.newLine();
+                bw.write(CACHE_END);
+                bw.newLine();
             }
-            bw.write(sb.toString());
-            bw.newLine();
+            if (!tmpFile.renameTo(file)) {
+                // Fallback if destination already exists on older FS
+                //noinspection ResultOfMethodCallIgnored
+                file.delete();
+                if (!tmpFile.renameTo(file)) {
+                    //noinspection ResultOfMethodCallIgnored
+                    tmpFile.delete();
+                }
+            }
         } catch (Throwable ignored) {
-            // Non-fatal
+            //noinspection ResultOfMethodCallIgnored
+            tmpFile.delete();
         }
     }
 

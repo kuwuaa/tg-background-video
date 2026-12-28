@@ -87,20 +87,21 @@ public void onActivityStop(@NonNull Activity activity) {
 1. **定位 `PhotoViewer.onStop()`**：
    - **优先（字符串指纹）**：扫描 `org.telegram.ui.PhotoViewer` 中所有 `()V` 方法的 `const-string` 指令，命中特征日志 `"PhotoViewer: onStop"`；
    - **次选（未混淆直连）**：若存在明文 `onStop()V` 则直接使用；
-   - **兜底（调用图回溯）**：扫描 `org.telegram.ui.LaunchActivity#onStop()V` 的 Dalvik 指令流，提取其中对 `PhotoViewer` 发起的 `invoke-virtual ()V` 调用。
+   - **兜底（调用图回溯）**：扫描 `org.telegram.ui.LaunchActivity#onStop()V` 的 Dalvik 指令流，仅在唯一匹配时提取其中对 `PhotoViewer` 发起的 `invoke-virtual ()V` 调用。
 
 2. **定位 `PipContent.pausesWhenAppHidden()` 及其全部实现类**：
-   - 扫描 `LaunchActivity.onStop()` 的字节码（若未被 R8 内联，则进一步下钻到其中签名为 `(Activity)V` 或 `(LaunchActivity)V` 的被调方法），匹配连续指令模式：
+   - 若为未混淆客户端，优先直接验证并使用明文接口 `org.telegram.utils.pip.PipContent#pausesWhenAppHidden()Z`；
+   - 否则扫描 `LaunchActivity.onStop()` 的字节码（若未被 R8 内联，则进一步下钻到其中参数以 `Activity` / `LaunchActivity` 结尾的非框架方法），严格校验连续指令模式：
      ```text
      invoke-interface {content}, <PipContentInterface>-><pausesMethod>()Z
      move-result vX
      if-eqz vX, ...
      invoke-interface {content}, <PipContentInterface>-><pauseMethod>()V
      ```
-   - 拿到接口描述符与方法名后，遍历 DEX 所有类定义，收集全部实现了该接口且声明了该 `()Z` 方法的具体类（13.4.6 中共 7 个实现类）。
+   - 拿到接口描述符与方法名后，跨全部 DEX 构建类继承/接口实现层次图，遍历收集所有直接或间接实现该接口、且声明了具体非静态虚方法 `<pausesMethod>()Z` 的实现类（跳过接口本身，13.4.6 中共 7 个实现类）。
 
-3. **结果缓存**：
-   - 解析结果以 `APK路径|修改时间|文件大小` 作为指纹，缓存到宿主应用私有缓存目录 `cache/tg_bg_video_targets_v1.cache`。只要 Telegram 未更新，后续启动无需再次扫描 DEX。
+3. **原子写入与结果缓存**：
+   - 解析结果以 `APK路径|修改时间|文件大小` 作为指纹，附带格式头与 `END` 结束标记，通过临时文件原子重命名写入宿主应用私有缓存目录 `cache/tg_bg_video_targets_v2.cache`。只要 Telegram 未更新，后续启动无需再次扫描 DEX。
 
 ---
 
@@ -108,16 +109,16 @@ public void onActivityStop(@NonNull Activity activity) {
 
 [`MainHook`](app/src/main/java/io/github/kuwuaa/tgbgvideo/MainHook.java) 仅对以下三点执行最小化 Hook，不改动其它任何逻辑：
 
-1. **Hook `LaunchActivity.onStop()`**：使用 `ThreadLocal<Boolean>` 精确标记当前线程是否正处于 `LaunchActivity.onStop()` 执行期间。
+1. **Hook `LaunchActivity.onStop()`**：使用可重入的 `ThreadLocal<Integer>` 深度计数精确标记当前线程是否正处于 `LaunchActivity.onStop()` 执行期间，退出时自动清理。
 2. **Hook `PhotoViewer.onStop()`**：在 `beforeHookedMethod` 直接 `param.setResult(null)` 提前返回，阻止切后台/锁屏暂停全屏视频。
-3. **Hook 各实现类的 `PipContent.pausesWhenAppHidden()`**：仅当 `ThreadLocal` 标记处于 `LaunchActivity.onStop()` 期间时返回 `false`，阻止应用内小窗切后台停播，同时不影响其它场景下的原始逻辑。
+3. **Hook 各实现类的 `PipContent.pausesWhenAppHidden()`**：仅当 `LaunchActivity.onStop()` Hook 成功且当前线程深度计数 `> 0` 时返回 `false`，阻止应用内小窗切后台停播，同时不影响其它场景下的原始逻辑。
 
 ---
 
 ## 安装与使用
 
 1. 前提：已安装 **LSPosed**（或兼容 Xposed API 93+ 的框架）。
-2. 从 [Releases](../../releases) 下载最新 APK 并安装。
+2. 从 [Releases](https://github.com/kuwuaa/tg-background-video/releases) 下载最新 APK 并安装。
 3. 打开 **LSPosed 管理器** → 模块 → 启用 **「TG后台视频播放」** → 勾选你使用的 Telegram 客户端（作用域已预置官方版、官网直装版、Beta 版及常见第三方客户端）。
 4. **强行停止**并重新打开 Telegram 即可生效。
 
