@@ -1,10 +1,15 @@
 # TG Background Video（TG后台视频播放）
 
+[![LSPosed Repo](https://img.shields.io/badge/LSPosed%20Repo-io.github.kuwuaa.tgbgvideo-2AABEE?style=flat-square&logo=android&logoColor=white)](https://modules.lsposed.org/module/io.github.kuwuaa.tgbgvideo/)
+[![Release](https://img.shields.io/github/v/release/kuwuaa/tg-background-video?style=flat-square&label=Release)](https://github.com/kuwuaa/tg-background-video/releases)
+[![LSPosed Downloads](https://img.shields.io/github/downloads/Xposed-Modules-Repo/io.github.kuwuaa.tgbgvideo/total?style=flat-square&label=LSPosed%20Downloads&color=2ea44f)](https://modules.lsposed.org/module/io.github.kuwuaa.tgbgvideo/)
+[![License](https://img.shields.io/github/license/kuwuaa/tg-background-video?style=flat-square)](LICENSE)
+
 [English](README_EN.md) | 简体中文
 
 一个极简、零依赖的 Xposed / LSPosed 模块，用于修复 **Telegram Android 13.2.1 及以上版本**切到后台、锁屏或使用应用内小窗切后台时视频自动暂停的问题。
 
-- **极致轻量**：纯 Java 实现，无第三方运行时依赖，APK 仅约 ~20 KB。
+- **极致轻量**：纯 Java 实现，无第三方运行时依赖，APK 仅约 22 KB。
 - **跨版本自适应**：内置纯 Java DEX 字节码解析器，无需硬编码混淆名，同时兼容开启 R8 混淆的官方版（含官网直装版 `org.telegram.messenger.web` / Play 版）与未混淆的第三方客户端。
 - **低开销缓存**：基于目标 APK 路径、大小与修改时间生成指纹，仅首次启动或 Telegram 更新后扫描一次（约 150ms），后续冷启动直接命中本地缓存。
 
@@ -118,7 +123,7 @@ public void onActivityStop(@NonNull Activity activity) {
 ## 安装与使用
 
 1. 前提：已安装 **LSPosed**（或兼容 Xposed API 93+ 的框架）。
-2. 从 [Releases](https://github.com/kuwuaa/tg-background-video/releases) 下载最新 APK 并安装。
+2. 在 **LSPosed 管理器 → 仓库** 中搜索 **`TG Background Video`**（或访问 [LSPosed 官方模块页](https://modules.lsposed.org/module/io.github.kuwuaa.tgbgvideo/) / [GitHub Releases](https://github.com/kuwuaa/tg-background-video/releases)）下载并安装 APK。
 3. 打开 **LSPosed 管理器** → 模块 → 启用 **「TG后台视频播放」** → 勾选你使用的 Telegram 客户端（作用域已预置官方版、官网直装版、Beta 版及常见第三方客户端）。
 4. **强行停止**并重新打开 Telegram 即可生效。
 

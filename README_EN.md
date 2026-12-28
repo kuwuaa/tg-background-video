@@ -1,10 +1,15 @@
 # TG Background Video
 
+[![LSPosed Repo](https://img.shields.io/badge/LSPosed%20Repo-io.github.kuwuaa.tgbgvideo-2AABEE?style=flat-square&logo=android&logoColor=white)](https://modules.lsposed.org/module/io.github.kuwuaa.tgbgvideo/)
+[![Release](https://img.shields.io/github/v/release/kuwuaa/tg-background-video?style=flat-square&label=Release)](https://github.com/kuwuaa/tg-background-video/releases)
+[![LSPosed Downloads](https://img.shields.io/github/downloads/Xposed-Modules-Repo/io.github.kuwuaa.tgbgvideo/total?style=flat-square&label=LSPosed%20Downloads&color=2ea44f)](https://modules.lsposed.org/module/io.github.kuwuaa.tgbgvideo/)
+[![License](https://img.shields.io/github/license/kuwuaa/tg-background-video?style=flat-square)](LICENSE)
+
 English | [简体中文](README.md)
 
 A minimal, zero-dependency Xposed / LSPosed module that restores **background and screen-off video playback** in **Telegram for Android 13.2.1+**.
 
-- **Tiny footprint**: Pure Java, zero runtime third-party libraries (~20 KB APK).
+- **Tiny footprint**: Pure Java, zero runtime third-party libraries (~22 KB APK).
 - **Update-resilient**: Built-in pure-Java DEX bytecode resolver that automatically adapts to R8 obfuscated official releases (`org.telegram.messenger` / `org.telegram.messenger.web`) as well as unobfuscated third-party forks.
 - **Fast cold start**: Caches resolved symbols per APK fingerprint (`path|mtime|size`), taking ~150 ms only on first launch or after a Telegram update.
 
@@ -116,7 +121,7 @@ Official Telegram APKs are obfuscated and inlined by R8 (for example, in v13.4.6
 ## Installation
 
 1. Requires **LSPosed** (or any Xposed API 93+ compatible framework).
-2. Download and install the APK from [Releases](https://github.com/kuwuaa/tg-background-video/releases).
+2. Install from **LSPosed Manager → Repository** (`TG Background Video` / [LSPosed Module Page](https://modules.lsposed.org/module/io.github.kuwuaa.tgbgvideo/)) or download the APK from [GitHub Releases](https://github.com/kuwuaa/tg-background-video/releases).
 3. Open **LSPosed Manager**, enable **TG Background Video**, and select your Telegram client in the scope list.
 4. **Force-stop** and relaunch Telegram.
 
