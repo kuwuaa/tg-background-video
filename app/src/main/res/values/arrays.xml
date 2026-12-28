@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string-array name="xposed_scope">
+        <item>org.telegram.messenger</item>
+        <item>org.telegram.messenger.web</item>
+        <item>org.telegram.messenger.beta</item>
+        <item>org.telegram.plus</item>
+        <item>tw.nekomimi.nekogram</item>
+        <item>nekox.messenger</item>
+        <item>uz.unnarsx.cherrygram</item>
+        <item>com.radolyn.ayugram</item>
+        <item>com.exteragram.messenger</item>
+        <item>it.octogram.android</item>
+        <item>org.forkgram.messenger</item>
+        <item>org.forkclient.messenger</item>
+        <item>xyz.nextalone.nagram</item>
+    </string-array>
+</resources>

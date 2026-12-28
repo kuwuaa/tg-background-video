@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">TG Background Video</string>
+    <string name="xposed_description">Restore background and screen-off video playback for Telegram 13.2+ (auto-adapts across R8 obfuscated updates via DEX bytecode resolution).</string>
+</resources>

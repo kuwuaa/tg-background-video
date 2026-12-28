@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Back layer card representing background playback -->
+    <path
+        android:fillColor="#4DFFFFFF"
+        android:pathData="M34,30 L70,30 C74.4,30 78,33.6 78,38 L78,62 C78,66.4 74.4,70 70,70 L34,70 C29.6,70 26,66.4 26,62 L26,38 C26,33.6 29.6,30 34,30 Z" />
+
+    <!-- Front layer card -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M38,38 L74,38 C78.4,38 82,41.6 82,46 L82,70 C82,74.4 78.4,78 74,78 L38,78 C33.6,78 30,74.4 30,70 L30,46 C30,41.6 33.6,38 38,38 Z" />
+
+    <!-- Play triangle inside front card -->
+    <path
+        android:fillColor="#229ED9"
+        android:pathData="M50,48.5 L50,67.5 C50,69.1 51.8,70.1 53.2,69.2 L67.8,59.7 C69,58.9 69,57.1 67.8,56.3 L53.2,46.8 C51.8,45.9 50,46.9 50,48.5 Z" />
+</vector>
